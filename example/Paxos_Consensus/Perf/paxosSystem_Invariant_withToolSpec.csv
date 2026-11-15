@@ -1,0 +1,19 @@
+TestResult.DisplayName,TestResult.Outcome,TestResult.Duration,TestResult.ResourceCount,RandomSeed
+StepProtocolPreservesValidity (correctness),Passed,00:00:00.8031055,103962,0
+StateInvariant (well-formedness),Passed,00:00:00.1193496,48459,0
+InitState (well-formedness),Passed,00:00:00.1018998,47292,0
+Valid (well-formedness),Passed,00:00:00.0913016,43964,0
+Phase1bPreservesValidity (correctness),Passed,00:00:00.0868271,114308,0
+Phase1b (well-formedness),Passed,00:00:00.0839716,23882,0
+SafeAt (well-formedness),Passed,00:00:00.0759624,19110,0
+Phase2PreservesValidity (correctness),Passed,00:00:00.0750400,129670,0
+InitStateIsValid (correctness),Passed,00:00:00.0741530,71777,0
+StepProtocol (well-formedness),Passed,00:00:00.0741265,40364,0
+Phase1bPreservesValidity (well-formedness),Passed,00:00:00.0741236,58564,0
+Phase2PreservesValidity (well-formedness),Passed,00:00:00.0726064,62469,0
+Agreement (well-formedness),Passed,00:00:00.0652691,20351,0
+Phase2 (well-formedness),Passed,00:00:00.0595322,29848,0
+LearnPreservesValidity (correctness),Passed,00:00:00.0512389,128157,0
+Learn (well-formedness),Passed,00:00:00.0504485,25411,0
+StepProtocolPreservesValidity (well-formedness),Passed,00:00:00.0434633,62539,0
+LearnPreservesValidity (well-formedness),Passed,00:00:00.0416247,56974,0

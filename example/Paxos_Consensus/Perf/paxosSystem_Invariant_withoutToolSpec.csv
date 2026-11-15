@@ -1,0 +1,14 @@
+TestResult.DisplayName,TestResult.Outcome,TestResult.Duration,TestResult.ResourceCount,RandomSeed
+PaxosSystem.AcceptPreservesInv (correctness),Passed,00:00:00.2084152,687066,0
+PaxosSystem.NextPreservesInv (correctness),Passed,00:00:00.0871119,120689,0
+PaxosSystem.LearnPreservesInv (correctness),Passed,00:00:00.0816578,171800,0
+PaxosSystem.Promise (well-formedness),Passed,00:00:00.0785204,31275,0
+PaxosSystem.Accept (well-formedness),Passed,00:00:00.0761730,42620,0
+PaxosSystem.Inv (well-formedness),Passed,00:00:00.0743045,86485,0
+PaxosSystem.PromisePreservesInv (correctness),Passed,00:00:00.0742388,133876,0
+PaxosSystem.SafeAt (well-formedness),Passed,00:00:00.0680156,22755,0
+PaxosSystem.InitImpliesInv (correctness),Passed,00:00:00.0652584,68757,0
+PaxosSystem.Learn (well-formedness),Passed,00:00:00.0606232,40361,0
+PaxosSystem.Init (well-formedness),Passed,00:00:00.0573750,34946,0
+PaxosSystem.InvImpliesAgreement (correctness),Passed,00:00:00.0457073,88392,0
+PaxosSystem.Agreement (well-formedness),Passed,00:00:00.0334771,18462,0

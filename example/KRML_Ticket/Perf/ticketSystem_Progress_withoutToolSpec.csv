@@ -1,0 +1,7 @@
+TestResult.DisplayName,TestResult.Outcome,TestResult.Duration,TestResult.ResourceCount,RandomSeed
+EnabledEnter (well-formedness),Passed,00:00:00.0696483,17364,0
+EnabledLeave (well-formedness),Passed,00:00:00.0659545,16124,0
+StarvationFreedom_Progress (correctness),Passed,00:00:00.0607769,67933,0
+StarvationFreedom_Progress (well-formedness),Passed,00:00:00.0520065,41769,0
+DistanceNeverIncreases (correctness),Passed,00:00:00.0492922,125227,0
+DistanceNeverIncreases (well-formedness),Passed,00:00:00.0349232,57724,0

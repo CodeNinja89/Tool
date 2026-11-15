@@ -1,0 +1,11 @@
+TestResult.DisplayName,TestResult.Outcome,TestResult.Duration,TestResult.ResourceCount,RandomSeed
+Init (well-formedness),Passed,00:00:00.7622128,19992,0
+Request (well-formedness),Passed,00:00:00.7524982,23194,0
+Enter (well-formedness),Passed,00:00:00.7445710,23323,0
+Leave (well-formedness),Passed,00:00:00.7363440,22165,0
+MutualExclusion (well-formedness),Passed,00:00:00.7101702,21313,0
+Inv (well-formedness),Passed,00:00:00.7088431,64251,0
+NextPreservesInv (correctness),Passed,00:00:00.1373677,529872,0
+InvImpliesMutualExclusion (correctness),Passed,00:00:00.0374522,52783,0
+InitImpliesInv (correctness),Passed,00:00:00.0305197,46532,0
+HasTicket (well-formedness),Passed,00:00:00.0268424,19404,0

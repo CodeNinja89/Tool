@@ -1,0 +1,6 @@
+TestResult.DisplayName,TestResult.Outcome,TestResult.Duration,TestResult.ResourceCount,RandomSeed
+PaxosProgress.BallotNeverDecreases (correctness),Passed,00:00:00.1732165,257047,0
+PaxosProgress.BallotNeverDecreases (well-formedness),Passed,00:00:00.1487501,89704,0
+PaxosProgress.ChosenIsPermanent (correctness),Passed,00:00:00.1323313,125551,0
+PaxosProgress.ProgressStep (well-formedness),Passed,00:00:00.1061473,119832,0
+PaxosProgress.ProgressStep (correctness),Passed,00:00:00.0819220,129425,0

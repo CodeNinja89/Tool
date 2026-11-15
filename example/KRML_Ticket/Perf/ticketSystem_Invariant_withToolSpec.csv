@@ -1,0 +1,18 @@
+TestResult.DisplayName,TestResult.Outcome,TestResult.Duration,TestResult.ResourceCount,RandomSeed
+StateInvariant (well-formedness),Passed,00:00:00.0884924,45634,0
+Valid (well-formedness),Passed,00:00:00.0793799,35662,0
+MutualExclusion (well-formedness),Passed,00:00:00.0747473,16113,0
+InitState (well-formedness),Passed,00:00:00.0705821,25391,0
+EnterPreservesValidity (correctness),Passed,00:00:00.0579410,117479,0
+StepProtocolPreservesValidity (correctness),Passed,00:00:00.0543245,80979,0
+RequestPreservesValidity (correctness),Passed,00:00:00.0505197,134387,0
+LeavePreservesValidity (correctness),Passed,00:00:00.0428366,112652,0
+Request (well-formedness),Passed,00:00:00.0401283,20415,0
+StepProtocolPreservesValidity (well-formedness),Passed,00:00:00.0354606,48385,0
+EnterPreservesValidity (well-formedness),Passed,00:00:00.0354358,46035,0
+LeavePreservesValidity (well-formedness),Passed,00:00:00.0304909,45686,0
+RequestPreservesValidity (well-formedness),Passed,00:00:00.0304413,45879,0
+InitStateIsValid (correctness),Passed,00:00:00.0282441,54935,0
+StepProtocol (well-formedness),Passed,00:00:00.0270209,30720,0
+Leave (well-formedness),Passed,00:00:00.0244860,19420,0
+Enter (well-formedness),Passed,00:00:00.0238496,20531,0

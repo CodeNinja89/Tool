@@ -1,0 +1,12 @@
+TestResult.DisplayName,TestResult.Outcome,TestResult.Duration,TestResult.ResourceCount,RandomSeed
+StateInvariant (well-formedness),Passed,00:00:00.1322189,48459,0
+SafeAt (well-formedness),Passed,00:00:00.1182970,19110,0
+Agreement (well-formedness),Passed,00:00:00.1087209,20351,0
+Valid (well-formedness),Passed,00:00:00.0953488,43964,0
+InitState (well-formedness),Passed,00:00:00.0873204,47292,0
+Phase2 (well-formedness),Passed,00:00:00.0790436,29848,0
+Phase1b (well-formedness),Passed,00:00:00.0714961,23882,0
+BoundedProgressSafety (correctness),Passed,00:00:00.0582955,130392,0
+Learn (well-formedness),Passed,00:00:00.0489948,25411,0
+BoundedProgressSafety (well-formedness),Passed,00:00:00.0439071,72131,0
+StepProtocol (well-formedness),Passed,00:00:00.0351071,40364,0
