@@ -10,16 +10,21 @@ from core.toolZ3 import Z3Translator
 from core.toolAst import FactStmt, LoopTransition, CallSiteCheck, AssertStmt
 
 def main():
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8")
+    if hasattr(sys.stderr, "reconfigure"):
+        sys.stderr.reconfigure(encoding="utf-8")
+
     if len(sys.argv) < 2:
-        print("Usage: python test.py <filename>")
+        print("Usage: python verify.py <filename>")
         return
 
     filename = sys.argv[1]
-    grammar_path = "core/toolGrammar.lark"
+    grammar_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "core", "toolGrammar.lark")
     
-    with open(filename, 'r') as f:
+    with open(filename, 'r', encoding='utf-8') as f:
         code = f.read()
-    with open(grammar_path) as f:
+    with open(grammar_path, encoding='utf-8') as f:
         grammar = f.read()
 
     bridge_parser = Lark(grammar, start='start', parser='lalr', debug=True)
@@ -41,8 +46,18 @@ def main():
         solver = z3.Solver(ctx=translator.z3_ctx)
         solver.set("timeout", 30000)
 
-        # Track the mathematical timeline for cloned solvers
+        # Track the mathematical timeline for cloned solvers and the explicit fact ledger
         timeline_facts = []
+        fact_ledger = []
+        added_length_ids = set()
+
+        def sync_length_constraints():
+            for c in translator.length_constraints:
+                cid = c.get_id()
+                if cid not in added_length_ids:
+                    added_length_ids.add(cid)
+                    solver.add(c)
+                    timeline_facts.append(c)
 
         # 4. SSA Engine & Preconditions
         ssa_engine = SSATransformer(env)
@@ -55,11 +70,13 @@ def main():
             timeline_facts.append(z3_pre)
             print(f"Z3_Pre: {z3_pre}")
 
+        sync_length_constraints()
+
         print("\n--- Precondition Consistency Check ---")
         if solver.check() == z3.unsat:
             print("❌ VERDICT: VACUOUS PROOF (Preconditions are contradictory!)")
             print("The program's initial state is mathematically impossible.")
-            exit(1)
+            sys.exit(1)
         print("✅ Preconditions are satisfiable. Universe created successfully.")
 
         # 5. Program Transitions
@@ -69,11 +86,12 @@ def main():
         for item in transition_items:
             # 1. Check if it's a Loop Wrapper
             if isinstance(item, LoopTransition):
-                print("\n--- [LOOP VERIFIER] Analyzing WhileStmt ---")
-                is_loop_safe = translator.verify_loop_transition(item, checker, solver)
+                is_loop_safe = translator.verify_loop_transition(
+                    item, checker, solver, fact_ledger=fact_ledger
+                )
                 if not is_loop_safe:
                     print("❌ Verification Aborted: Loop induction failed.")
-                    exit(1)
+                    sys.exit(1)
                 
                 # The loop verifier implicitly injects these post-loop facts. 
                 # We replicate them in timeline_facts for downstream assertions.
@@ -81,10 +99,12 @@ def main():
                 cond_read_z3 = translator.translate_expr(item.cond_read, checker)
                 timeline_facts.append(inv_read_z3)
                 timeline_facts.append(z3.Not(cond_read_z3))
+                sync_length_constraints()
             
             # 2. Check if it's a CallSiteCheck Wrapper
             elif isinstance(item, CallSiteCheck):
                 z3_formula = translator.translate_expr(item.formula, checker)
+                sync_length_constraints()
                 print(f"\n[PROVING CALL-SITE CHECK]: {z3_formula}")
                 
                 check_solver = z3.Solver(ctx=translator.z3_ctx)
@@ -97,11 +117,11 @@ def main():
                     print("❌ VERDICT: INVALID (Precondition Violated at Call Site!)")
                     print("\n--- Counter-Example Model ---")
                     print(check_solver.model())
-                    exit(1)
+                    sys.exit(1)
                 elif result == z3.unknown:
                     print(f"❓ UNKNOWN (Could not prove call-site check): {z3_formula}")
                     print(f"Reason: {check_solver.reason_unknown()}")
-                    exit(1)
+                    sys.exit(1)
 
                 print("✅ Call-Site Check Passed!")
                 solver.add(z3_formula)
@@ -111,6 +131,7 @@ def main():
             elif isinstance(item, FactStmt):
                 print("\n--- [FACT VERIFIER] Analyzing FactStmt ---")
                 z3_formula = translator.translate_expr(item.formula, checker)
+                sync_length_constraints()
                 
                 solver.add(z3_formula)
                 timeline_facts.append(z3_formula)
@@ -120,14 +141,16 @@ def main():
                     print("❌ COMPILATION ERROR: Contradictory Mid-Program Fact!")
                     print(f"The statement '{z3_formula}' contradicts the established state of the program up to this point.")
                     print("Mathematically impossible scenario.")
-                    exit(1)
+                    sys.exit(1)
                 
+                fact_ledger.append(z3_formula)
                 print(f"✅ Fact Added to Timeline: {z3_formula}")
 
             # 4. Check if it's an Assertion
             elif isinstance(item, AssertStmt):
                 print("\n--- [ASSERTION VERIFIER] Analyzing AssertStmt ---")
                 z3_formula = translator.translate_expr(item.formula, checker)
+                sync_length_constraints()
                 
                 check_solver = z3.Solver(ctx=translator.z3_ctx)
                 check_solver.set("timeout", 30000)
@@ -139,11 +162,11 @@ def main():
                     print(f"❌ INVALID (Assertion Violated!): {z3_formula}")
                     print("\n--- Counter-Example Model ---")
                     print(check_solver.model())
-                    exit(1)
+                    sys.exit(1)
                 elif result == z3.unknown:
                     print(f"❓ UNKNOWN (Could not prove assertion): {z3_formula}")
                     print(f"Reason: {check_solver.reason_unknown()}")
-                    exit(1)
+                    sys.exit(1)
 
                 print(f"✅ Assertion Check Passed!: {z3_formula}")
                 solver.add(z3_formula)
@@ -154,6 +177,7 @@ def main():
                 z3_formula = translator.translate_expr(item, checker)
                 solver.add(z3_formula)
                 timeline_facts.append(z3_formula)
+                sync_length_constraints()
                 print(f"Z3_ρ: {z3_formula}")
 
         # 6. Postconditions
@@ -166,6 +190,18 @@ def main():
             postcondition_exprs.append(z3_post)
             print(f"Parsed Z3_Post: {z3_post}")
 
+        sync_length_constraints()
+
+        # Post-timeline consistency check: ensure the accumulated timeline is not contradictory
+        print("\n--- Post-Timeline Consistency Check ---")
+        timeline_check_solver = z3.Solver(ctx=translator.z3_ctx)
+        timeline_check_solver.set("timeout", 30000)
+        timeline_check_solver.add(timeline_facts)
+        if timeline_check_solver.check() == z3.unsat:
+            print("❌ VERDICT: VACUOUS PROOF (Program timeline is contradictory!)")
+            sys.exit(1)
+        print("✅ Program timeline is consistent.")
+
         if postcondition_exprs:
             if len(postcondition_exprs) > 1:
                 combined_postconditions = z3.And(*postcondition_exprs)
@@ -173,6 +209,13 @@ def main():
                 combined_postconditions = postcondition_exprs[0]
 
             goal_to_falsify = z3.Not(combined_postconditions)
+
+            # Check whether the postcondition is a tautology (holds without timeline facts)
+            taut_solver = z3.Solver(ctx=translator.z3_ctx)
+            taut_solver.set("timeout", 30000)
+            taut_solver.add(goal_to_falsify)
+            if taut_solver.check() == z3.unsat:
+                print("⚠️ WARNING: Postcondition is a tautology (holds independently of the program)!")
             
             # Spin up a final cloned solver for the ultimate postcondition check
             post_solver = z3.Solver(ctx=translator.z3_ctx)
@@ -194,18 +237,27 @@ def main():
         result = post_solver.check()
         
         if result == z3.unsat:
-            print("✅ VERDICT: PROVED (The property holds for all executions)")
+            if len(fact_ledger) == 0:
+                print("✅ VERDICT: PROVED (unconditional — 0 facts)")
+            else:
+                print(f"✅ VERDICT: PROVED (conditional on {len(fact_ledger)} fact(s))")
+                print("\n--- Assumption Ledger (Facts) ---")
+                for idx, fact_expr in enumerate(fact_ledger, 1):
+                    print(f"  {idx}. {fact_expr}")
         elif result == z3.sat:
             print("❌ VERDICT: INVALID (Counter-example found)")
             print("\n--- Counter-Example Model ---")
             print(post_solver.model())
+            sys.exit(1)
         elif result == z3.unknown:
             print(f"❓ Result: UNKNOWN")
             print(f"❓ Reason: {post_solver.reason_unknown()}")
+            sys.exit(1)
 
     except Exception as e:
         import traceback
         traceback.print_exc()
+        sys.exit(1)
 
 if __name__ == "__main__":
     main()

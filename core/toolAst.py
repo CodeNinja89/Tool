@@ -1,6 +1,6 @@
 # holds all the semantic information
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import List, Optional, Union, Dict
 
 @dataclass
@@ -127,6 +127,10 @@ class SeqUpdate(Expr):
     new_value: Expr
 
 @dataclass
+class CallSiteCheck:
+    formula: 'Expr'
+
+@dataclass
 class LoopTransition(Expr):
     pre_loop_scope: Dict[str, int] # timeline before the loop starts
     read_scope: Dict[str, int]     # timeline at the start of the arbitrary i-th iteration
@@ -139,10 +143,7 @@ class LoopTransition(Expr):
     cond_read: Expr                # loop condition evaluated at start of loop
     
     body_formulas: List[Expr]      # the mutated state transitions inside the loop
-
-@dataclass
-class CallSiteCheck:
-    formula: 'Expr'
+    cond_checks: List[CallSiteCheck] = field(default_factory=list) # oracle assumes checks in loop condition
 
 @dataclass
 class Assume(ASTNode):
@@ -158,7 +159,7 @@ class Stmt(ASTNode):
 
 @dataclass
 class AssignStmt(Stmt):
-    lvalue: VarRef
+    lvalue: Expr
     expr: Expr
 
 @dataclass

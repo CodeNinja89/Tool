@@ -71,25 +71,19 @@ if_stmt: "if" "(" formula ")" block_stmt ["else" block_stmt]
 ?logic_and: logic_not | logic_and "&&" logic_not -> logic_and_op
 ?logic_not: "!" logic_not -> not_f | comparison
 
-?comparison: bit_or 
-           | comparison "==" bit_or -> eq 
-           | comparison "!=" bit_or -> neq 
-           | comparison "<"  bit_or -> lt 
-           | comparison ">"  bit_or -> gt 
-           | comparison "<=" bit_or -> lte 
-           | comparison ">=" bit_or -> gte 
-
-?bit_or: bit_xor | bit_or "|" bit_xor -> bit_or_op
-?bit_xor: bit_and | bit_xor "^" bit_and -> bit_xor_op
-?bit_and: shift | bit_and "&" shift -> bit_and_op
-
-?shift: arith | shift "<<" arith -> shl | shift ">>" arith -> shr
+?comparison: arith
+           | comparison "==" arith -> eq 
+           | comparison "!=" arith -> neq 
+           | comparison "<"  arith -> lt 
+           | comparison ">"  arith -> gt 
+           | comparison "<=" arith -> lte 
+           | comparison ">=" arith -> gte 
 
 ?arith: term | arith "+" term -> add | arith "-" term -> sub
 
 ?term: factor | term "*" factor -> mul | term "/" factor -> div | term "%" factor -> mod
 
-?factor: atom | "-" factor -> neg | "~" factor -> bit_not | "<" type ">" factor -> cast_expr
+?factor: atom | "-" factor -> neg
 
 ?atom: number | "true" -> true_lit | "false" -> false_lit | "null" -> null_lit | func_call | lvalue | "(" expr ")"
 

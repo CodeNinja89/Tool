@@ -19,8 +19,22 @@ class Z3Translator:
         self.oracle_defs_added = set()
         self.oracle_defs_in_progress = set()
 
+        # Sequence length non-negativity axioms (Length_seq[T](s) >= 0)
+        self.length_constraints: List[z3.ExprRef] = []
+        self._length_constraint_ids: set = set()
+        self._active_bound_z3_vars: set = set()
+
         self._register_structs() # register user-defined structs before anything else.
         self.oracle_manager = OracleManager(self.env)
+
+    def _contains_bound_var(self, expr: z3.ExprRef) -> bool:
+        if not self._active_bound_z3_vars:
+            return False
+        if expr.get_id() in self._active_bound_z3_vars:
+            return True
+        if z3.is_app(expr):
+            return any(self._contains_bound_var(expr.arg(i)) for i in range(expr.num_args()))
+        return False
 
     def _inline_oracle_call(self, oracle_def: FunctionDef, actual_args: List[Expr], tc: TypeChecker) -> z3.ExprRef:
         """
@@ -309,6 +323,7 @@ class Z3Translator:
                 )
 
                 self.var_cache[arg_name] = z3_arg
+                self._active_bound_z3_vars.add(z3_arg.get_id())
                 z3_bound_vars.append(z3_arg)
 
             if isinstance(body_ast, Literal) and body_ast.value == "null":
@@ -322,6 +337,8 @@ class Z3Translator:
             return z3_func
 
         finally:
+            for z3_arg in z3_bound_vars:
+                self._active_bound_z3_vars.discard(z3_arg.get_id())
             for arg in oracle_def.args:
                 arg_name = arg.name
 
@@ -433,35 +450,38 @@ class Z3Translator:
         
         elif isinstance(expr, Quantifier):
             # scope injection
-            old_type = self.env.variables.get(expr.bound_var)
+            MISSING = object()
+            old_type = self.env.variables.get(expr.bound_var, MISSING)
+            old_cache = self.var_cache.get(expr.bound_var, MISSING)
             # now we insert the bound variable into the global TypeEnvironment
-            # so the inner formula VarRefs can resolve it's type
+            # so the inner formula VarRefs can resolve its type
             self.env.variables[expr.bound_var] = expr.var_type
 
             # create a specific Z3 Const for this bound variable
-            z3_bound_var = self.get_z3_var(expr.bound_var, expr.var_type)
+            z3_bound_var = z3.Const(expr.bound_var, self.get_z3_sort(expr.var_type))
+            self.var_cache[expr.bound_var] = z3_bound_var
+            self._active_bound_z3_vars.add(z3_bound_var.get_id())
 
-            # recursively translate the inner formula. When it hits VarRef('i')
-            # the existing logic will find the injected variable
-            inner_z3 = self.translate_expr(expr.formula, tc)
-            found_patterns = self._find_patterns(inner_z3, [z3_bound_var])
-            print(f"DEBUG: Found {len(found_patterns)} patterns for {expr.bound_var}")
+            try:
+                # recursively translate the inner formula. When it hits VarRef('i')
+                # the existing logic will find the injected variable
+                inner_z3 = self.translate_expr(expr.formula, tc)
+                found_patterns = self._find_patterns(inner_z3, [z3_bound_var])
+                print(f"DEBUG: Found {len(found_patterns)} patterns for {expr.bound_var}")
+            finally:
+                # cleanup: remove or restore the bound variable from scope
+                self._active_bound_z3_vars.discard(z3_bound_var.get_id())
+                if old_type is not MISSING:
+                    self.env.variables[expr.bound_var] = old_type
+                else:
+                    self.env.variables.pop(expr.bound_var, None)
 
-            # now, cleanup. We have to remove the bound variable from the scope
-            # otherwise, the bound variable can act as a normal variable and may
-            # cause a name collision.
+                if old_cache is not MISSING:
+                    self.var_cache[expr.bound_var] = old_cache
+                else:
+                    self.var_cache.pop(expr.bound_var, None)
 
-            if old_type is not None:
-                self.env.variables[expr.bound_var] = old_type
-            else:
-                del self.env.variables[expr.bound_var]
-
-            if expr.bound_var in self.var_cache:
-                del self.var_cache[expr.bound_var]
-
-            z3_patterns = [[p] for p in found_patterns if z3.is_expr(p)]
-
-            # crete the Z3 formula
+            # create the Z3 formula
             if expr.quant_type == "forall":
                 return cast(z3.ExprRef, z3.ForAll([z3_bound_var], inner_z3, patterns=found_patterns))
             elif expr.quant_type == "exists":
@@ -508,7 +528,6 @@ class Z3Translator:
 
             if expr.op == '!': return cast(z3.ExprRef, z3.Not(operand_z3))
             if expr.op == '-': return cast(z3.ExprRef, -op_dyn)
-            if expr.op == '~': return cast(z3.ExprRef, ~op_dyn)
 
             raise NotImplementedError(f"Cannot convert unary operator {expr.op} to Z3")
 
@@ -654,33 +673,41 @@ class Z3Translator:
                     step_ast = self._extract_rhs(trace_def.step_expr, trace_def.ret_name)
                     
                     # Temporarily inject the temporal variable into the environment for translation
-                    old_time_type = self.env.variables.get(trace_def.time_var)
+                    MISSING = object()
+                    old_time_type = self.env.variables.get(trace_def.time_var, MISSING)
+                    old_time_cache = self.var_cache.get(trace_def.time_var, MISSING)
                     self.env.variables[trace_def.time_var] = "timestep"
-                    z3_bound_time = self.get_z3_var(trace_def.time_var, "timestep")
-                    
-                    # Translate the init body, explicitly handling isolated 'null' literals
-                    if isinstance(init_ast, Literal) and init_ast.value == "null":
-                        z3_sort = self.get_z3_sort(trace_def.ret_type)
-                        null_constructor = getattr(z3_sort, f"null_{trace_def.ret_type}")
-                        z3_init = cast(z3.ExprRef, null_constructor)
-                    else:
-                        z3_init = self.translate_expr(init_ast, tc)
-                        
-                    # Translate the step body, explicitly handling isolated 'null' literals
-                    if isinstance(step_ast, Literal) and step_ast.value == "null":
-                        z3_sort = self.get_z3_sort(trace_def.ret_type)
-                        null_constructor = getattr(z3_sort, f"null_{trace_def.ret_type}")
-                        z3_step = cast(z3.ExprRef, null_constructor)
-                    else:
-                        z3_step = self.translate_expr(step_ast, tc)
-                    
-                    # Clean up the environment
-                    if old_time_type is not None:
-                        self.env.variables[trace_def.time_var] = old_time_type
-                    else:
-                        del self.env.variables[trace_def.time_var]
-                    if trace_def.time_var in self.var_cache:
-                        del self.var_cache[trace_def.time_var]
+                    z3_bound_time = z3.Const(trace_def.time_var, self.get_z3_sort("timestep"))
+                    self.var_cache[trace_def.time_var] = z3_bound_time
+                    self._active_bound_z3_vars.add(z3_bound_time.get_id())
+
+                    try:
+                        # Translate the init body, explicitly handling isolated 'null' literals
+                        if isinstance(init_ast, Literal) and init_ast.value == "null":
+                            z3_sort = self.get_z3_sort(trace_def.ret_type)
+                            null_constructor = getattr(z3_sort, f"null_{trace_def.ret_type}")
+                            z3_init = cast(z3.ExprRef, null_constructor)
+                        else:
+                            z3_init = self.translate_expr(init_ast, tc)
+                            
+                        # Translate the step body, explicitly handling isolated 'null' literals
+                        if isinstance(step_ast, Literal) and step_ast.value == "null":
+                            z3_sort = self.get_z3_sort(trace_def.ret_type)
+                            null_constructor = getattr(z3_sort, f"null_{trace_def.ret_type}")
+                            z3_step = cast(z3.ExprRef, null_constructor)
+                        else:
+                            z3_step = self.translate_expr(step_ast, tc)
+                    finally:
+                        # Clean up the environment
+                        self._active_bound_z3_vars.discard(z3_bound_time.get_id())
+                        if old_time_type is not MISSING:
+                            self.env.variables[trace_def.time_var] = old_time_type
+                        else:
+                            self.env.variables.pop(trace_def.time_var, None)
+                        if old_time_cache is not MISSING:
+                            self.var_cache[trace_def.time_var] = old_time_cache
+                        else:
+                            self.var_cache.pop(trace_def.time_var, None)
                         
                     # Bind the init and step blocks together using a conditional
                     z3_body = z3.If(z3_bound_time == 0, z3_init, z3_step)
@@ -713,7 +740,14 @@ class Z3Translator:
                     self.func_cache[length_func_name] = z3.Function(length_func_name, z3_array_sort, z3.IntSort(ctx=self.z3_ctx))
                 
                 length_func = self.func_cache[length_func_name]
-                return cast(z3.ExprRef, length_func(obj_z3))
+                length_term = cast(z3.ExprRef, length_func(obj_z3))
+                if not self._contains_bound_var(obj_z3):
+                    constraint = cast(z3.ExprRef, length_term >= 0)
+                    cid = constraint.get_id()
+                    if cid not in self._length_constraint_ids:
+                        self._length_constraint_ids.add(cid)
+                        self.length_constraints.append(constraint)
+                return length_term
             
             # handle struct field access
             z3_sort = self.get_z3_sort(obj_type)
@@ -751,10 +785,11 @@ class Z3Translator:
         raise NotImplementedError(f"Z3 translation for {type(expr)} not implemented!")
     
     def verify_loop_transition(self, expr: LoopTransition, tc: TypeChecker, 
-                               solver: z3.Solver) -> bool:
+                               solver: z3.Solver,
+                               fact_ledger: Optional[List[z3.ExprRef]] = None) -> bool:
         '''
             Verifies a loop using Mathematical Induction via Z3 push/pop sandboxing.
-            Returns True if the loop is fully verified, False if an invariant fails.
+            Returns True if the loop is fully verified, False if an invariant or body check fails.
         '''
         print("\n--- [LOOP VERIFIER] Analyzing WhileStmt ---")
         inv_pre = self.translate_expr(expr.inv_pre, tc)
@@ -762,36 +797,147 @@ class Z3Translator:
         cond_read = self.translate_expr(expr.cond_read, tc)
         inv_write = self.translate_expr(expr.inv_write, tc)
 
-        body_formulas = []
-        for f in expr.body_formulas:
-            body_formulas.append(self.translate_expr(f, tc))
+        # Ensure any sequence length non-negativity constraints are in scope
+        outer_len_ids = set()
+        for c in self.length_constraints:
+            outer_len_ids.add(c.get_id())
+            solver.add(c)
 
-        # verify if the invariant holds upon entry
+        # 1. Base case: verify the invariant holds upon loop entry
         solver.push()
         solver.add(z3.Not(inv_pre))
-
-        if solver.check() == z3.sat:
-            print(f"invariant {inv_pre} does not hold upon entry!")
+        base_res = solver.check()
+        if base_res == z3.sat:
+            print(f"❌ VERDICT: INVALID (Loop invariant {inv_pre} does not hold upon entry!)")
             print(solver.model())
+            solver.pop()
+            return False
+        elif base_res != z3.unsat:
+            print(f"❓ Result: UNKNOWN (Could not prove loop invariant holds upon entry: {inv_pre})")
+            print(f"❓ Reason: {solver.reason_unknown()}")
             solver.pop()
             return False
         solver.pop()
         
-        # verify the inductive step
+        # 2. Inductive step sandbox
         solver.push()
+        sandbox_len_ids = set(outer_len_ids)
+
+        def _sync_sandbox_lengths():
+            for c in self.length_constraints:
+                cid = c.get_id()
+                if cid not in sandbox_len_ids:
+                    sandbox_len_ids.add(cid)
+                    solver.add(c)
         
-        # inductive assuption: The invariant and condition are true at the start of the iteration
+        # Inductive assumption: invariant holds at start of arbitrary iteration
         solver.add(inv_read)
+
+        # Verify any oracle call-site checks in the loop condition under inv_read
+        for chk in expr.cond_checks:
+            z3_chk = self.translate_expr(chk.formula, tc)
+            _sync_sandbox_lengths()
+            solver.push()
+            solver.add(z3.Not(z3_chk))
+            chk_res = solver.check()
+            if chk_res == z3.sat:
+                print(f"❌ VERDICT: INVALID (Precondition Violated at Loop Condition Call Site!): {z3_chk}")
+                print(solver.model())
+                solver.pop()
+                solver.pop()
+                return False
+            elif chk_res != z3.unsat:
+                print(f"❓ Result: UNKNOWN (Could not prove loop condition call-site check: {z3_chk})")
+                print(f"❓ Reason: {solver.reason_unknown()}")
+                solver.pop()
+                solver.pop()
+                return False
+            solver.pop()
+            solver.add(z3_chk)
+
+        # Enter loop body: assume loop condition is true
         solver.add(cond_read)
 
-        for f in body_formulas: # add the loop body to the solver... essentially, execute the loop
-            solver.add(f)
+        # Process loop body statements sequentially
+        for item in expr.body_formulas:
+            if isinstance(item, CallSiteCheck):
+                z3_f = self.translate_expr(item.formula, tc)
+                _sync_sandbox_lengths()
+                solver.push()
+                solver.add(z3.Not(z3_f))
+                res = solver.check()
+                if res == z3.sat:
+                    print(f"❌ VERDICT: INVALID (Precondition Violated at Loop Body Call Site!): {z3_f}")
+                    print(solver.model())
+                    solver.pop()
+                    solver.pop()
+                    return False
+                elif res != z3.unsat:
+                    print(f"❓ Result: UNKNOWN (Could not prove loop body call-site check: {z3_f})")
+                    print(f"❓ Reason: {solver.reason_unknown()}")
+                    solver.pop()
+                    solver.pop()
+                    return False
+                solver.pop()
+                solver.add(z3_f)
 
-        solver.add(z3.Not(inv_write)) # is it mathematically possible for the invariant to be false after the iteration completes?
+            elif isinstance(item, AssertStmt):
+                z3_f = self.translate_expr(item.formula, tc)
+                _sync_sandbox_lengths()
+                solver.push()
+                solver.add(z3.Not(z3_f))
+                res = solver.check()
+                if res == z3.sat:
+                    print(f"❌ VERDICT: INVALID (Assertion Violated inside loop!): {z3_f}")
+                    print(solver.model())
+                    solver.pop()
+                    solver.pop()
+                    return False
+                elif res != z3.unsat:
+                    print(f"❓ Result: UNKNOWN (Could not prove assertion inside loop: {z3_f})")
+                    print(f"❓ Reason: {solver.reason_unknown()}")
+                    solver.pop()
+                    solver.pop()
+                    return False
+                solver.pop()
+                solver.add(z3_f)
 
-        if solver.check() == z3.sat:
-            print("Loop body does not maintain the invariant!")
+            elif isinstance(item, FactStmt):
+                z3_f = self.translate_expr(item.formula, tc)
+                _sync_sandbox_lengths()
+                solver.add(z3_f)
+                res = solver.check()
+                if res != z3.sat:
+                    print("❌ COMPILATION ERROR: Contradictory Mid-Program Fact inside loop!")
+                    print(f"The statement '{z3_f}' contradicts the loop state (result: {res}).")
+                    if res == z3.unknown:
+                        print(f"❓ Reason: {solver.reason_unknown()}")
+                    solver.pop()
+                    return False
+                if fact_ledger is not None:
+                    fact_ledger.append(z3_f)
+
+            elif isinstance(item, LoopTransition):
+                if not self.verify_loop_transition(item, tc, solver, fact_ledger=fact_ledger):
+                    solver.pop()
+                    return False
+
+            else:
+                z3_f = self.translate_expr(item, tc)
+                _sync_sandbox_lengths()
+                solver.add(z3_f)
+
+        # Verify invariant is maintained at end of iteration
+        solver.add(z3.Not(inv_write))
+        step_res = solver.check()
+        if step_res == z3.sat:
+            print("❌ VERDICT: INVALID (Loop body does not maintain the invariant!)")
             print(solver.model())
+            solver.pop()
+            return False
+        elif step_res != z3.unsat:
+            print("❓ Result: UNKNOWN (Could not prove loop body maintains the invariant!)")
+            print(f"❓ Reason: {solver.reason_unknown()}")
             solver.pop()
             return False
         
@@ -800,4 +946,4 @@ class Z3Translator:
         solver.add(inv_read)          # Fact 1: The invariant holds
         solver.add(z3.Not(cond_read)) # Fact 2: The loop condition is false
 
-        return True # placeholder to avoid red squiggles
+        return True

@@ -67,14 +67,15 @@ class TypeChecker:
                     raise Exception("Relational operators require numeric types")
                 return "bool"
             
-            # arithmetic and bitwise operations
-            # arithmetic and bitwise operations
-            if expr.op in ['+', '-', '*', '/', '%', '&', '|', '^', '<<', '>>']:
+            # arithmetic operations (bitwise operators are not supported on unbounded mathematical int)
+            if expr.op in ['+', '-', '*', '/', '%']:
                 if left_type not in NUMERIC_TYPES or right_type not in NUMERIC_TYPES:
                     raise Exception(f"Operation {expr.op} cannot be used with non-numeric types")
                 if not self._types_compatible(left_type, right_type):
                     raise Exception(f"Type Error: Operator {expr.op} expects {left_type}")
                 return left_type
+
+            raise Exception(f"Type Error: Unsupported binary operator '{expr.op}'")
             
         elif isinstance(expr, UnaryExpr):
             operand_type = self.get_expr_type(expr.operand)
@@ -82,10 +83,11 @@ class TypeChecker:
                 if operand_type != "bool":
                     raise Exception("Type Error: '!' requires a boolean type")
                 return "bool"
-            if expr.op in ['-', '~']:
+            if expr.op == '-':
                 if operand_type not in NUMERIC_TYPES:
-                    raise Exception(f"Type Error: '{expr.op}' requires a numberic type, got '{operand_type}'")
+                    raise Exception(f"Type Error: '{expr.op}' requires a numeric type, got '{operand_type}'")
                 return operand_type
+            raise Exception(f"Type Error: Unsupported unary operator '{expr.op}'")
             
         elif isinstance(expr, TernaryExpr):
             # 1. Recursively get the types of both branches
@@ -190,8 +192,24 @@ class TypeChecker:
             inner_type = seq_type[4:-1]
             return inner_type
         
-        elif type(expr).__name__ == "Quantifier":
-            # Just return bool for now so the checker doesn't crash if it hits a forall/exists node
+        elif isinstance(expr, Quantifier):
+            MISSING = object()
+            old_var_type = self.env.variables.get(expr.bound_var, MISSING)
+            old_enforce_linearity = self.enforce_linearity
+            self.env.variables[expr.bound_var] = expr.var_type
+            self.enforce_linearity = False
+            try:
+                body_type = self.get_expr_type(expr.formula)
+                if body_type != "bool":
+                    raise Exception(
+                        f"Type Error: Quantifier body must be 'bool', got '{body_type}'"
+                    )
+            finally:
+                self.enforce_linearity = old_enforce_linearity
+                if old_var_type is MISSING:
+                    self.env.variables.pop(expr.bound_var, None)
+                else:
+                    self.env.variables[expr.bound_var] = old_var_type
             return "bool"
         raise NotImplementedError(f"Type checking for {type(expr)} not implemented.")
     

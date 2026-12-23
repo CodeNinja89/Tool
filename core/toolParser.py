@@ -185,13 +185,6 @@ class Z3Transformer(Transformer):
             formula=inner_expr
         )
 
-    def bit_or_op(self, items): return BinaryExpr(items[0], '|', items[1])
-    def bit_xor_op(self, items): return BinaryExpr(items[0], '^', items[1])
-    def bit_and_op(self, items): return BinaryExpr(items[0], '&', items[1])
-    def shl(self, items): return BinaryExpr(items[0], '<<', items[1])
-    def shr(self, items): return BinaryExpr(items[0], '>>', items[1])
-    def bit_not(self, items): return UnaryExpr('~', items[0])
-
     # base of the tree
     def number(self, items):
         return Literal(value=str(items[0]))
