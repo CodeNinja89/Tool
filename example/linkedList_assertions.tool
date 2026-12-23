@@ -61,6 +61,8 @@ oracle destruct(l: List) -> ok: bool {
 base_list: List;
 v: int;                 // The arbitrary value to insert/remove
 head_v: int;            // The arbitrary head value of our list
+b: int;                 // Arbitrary lower bound for boundary-preservation lemmas
+orig_valid_b: bool;     // Captures valid_new_head(original_list, b) before consumption
 tail_insert: List;      // Arbitrary tail sub-list for the insert proof
 tail_remove: List;      // Arbitrary tail sub-list for the remove proof
 original_list: List;    // The composed parent list
@@ -96,6 +98,7 @@ base_list := insertSorted(base_list, v);
 
 assert is_sorted(base_list) == true;
 assert contains(base_list, v) == true;
+assert !(b <= v) || valid_new_head(base_list, b) == true;
 
 is_freed := destruct(base_list);
 
@@ -122,6 +125,7 @@ fact (!(v > head_v) || valid_new_head(insertSorted(tail_insert, v), head_v) == t
 // This consumes tail_insert. original_list is replenished in the Delta pool.
 original_list := mk_List(head_v, tail_insert);
 assert is_sorted(original_list) == true;
+orig_valid_b := valid_new_head(original_list, b);
 
 // 2D. THE TRANSITION
 // original_list is mathematically consumed to construct new_list.
@@ -129,6 +133,7 @@ new_list := insertSorted(original_list, v);
 
 assert is_sorted(new_list) == true;
 assert contains(new_list, v) == true;
+assert !(orig_valid_b && b <= v) || valid_new_head(new_list, b) == true;
 
 // Destruct the final product (original_list was already consumed)
 is_freed := destruct(new_list);
@@ -139,15 +144,16 @@ is_freed := destruct(new_list);
 // ==========================================
 
 // We require a completely fresh arbitrary tail to avoid a Use-After-Free from Step 2C.
-fact head_v != v;
-fact tail_remove != null;
+// Only assume what removeSorted's precondition requires for mk_List(head_v, tail_remove),
+// covering both head_v == v (including the 1-element base case tail_remove == null)
+// and head_v != v (recursive case where tail_remove must contain v).
 fact is_sorted(tail_remove) == true;
-fact contains(tail_remove, v) == true;
 fact valid_new_head(tail_remove, head_v) == true;
+fact (head_v == v) || (contains(tail_remove, v) == true);
 
-// 3A. INDUCTIVE HYPOTHESES for removeSorted
-fact is_sorted(removeSorted(tail_remove, v)) == true;
-fact valid_new_head(removeSorted(tail_remove, v), head_v) == true;
+// 3A. INDUCTIVE HYPOTHESES for removeSorted (guarded for the recursive case only)
+fact !(head_v != v && contains(tail_remove, v)) || is_sorted(removeSorted(tail_remove, v)) == true;
+fact !(head_v != v && contains(tail_remove, v)) || valid_new_head(removeSorted(tail_remove, v), head_v) == true;
 
 // 3B. CONSTRUCT PARENT LIST
 // Consumes tail_remove, creating a fresh original_list.
@@ -161,6 +167,7 @@ assert contains(original_list, v) == true;
 new_list := removeSorted(original_list, v);
 
 assert is_sorted(new_list) == true;
+assert !(b <= head_v) || valid_new_head(new_list, b) == true;
 
 // Destruct final product. End of program reached with 0 leaked linear resources.
 is_freed := destruct(new_list);
